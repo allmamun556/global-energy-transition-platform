@@ -1,0 +1,71 @@
+# Three services sharing one DuckDB warehouse via a mounted volume:
+#   - api        FastAPI serving layer (port 8000) — the integration point
+#                 for other systems/apps
+#   - dashboard  Streamlit reporting dashboard (port 8501) — the point for
+#                 humans, reads the warehouse directly
+#   - scheduler  re-runs the pipeline periodically to keep the warehouse fresh
+#
+# Usage: docker compose up --build
+#        docker compose --profile postgres up   (adds a Postgres/PostGIS-style
+#                                                  schema-only scaffold — see
+#                                                  README "Roadmap")
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      DATA_DIR: /app/data
+      LOG_DIR: /app/logs
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    ports:
+      - "8501:8501"
+    environment:
+      DATA_DIR: /app/data
+      LOG_DIR: /app/logs
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: sh -c "while true; do python scripts/run_pipeline.py; sleep 21600; done"
+    environment:
+      DATA_DIR: /app/data
+      LOG_DIR: /app/logs
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+
+  postgres:
+    profiles: ["postgres"]
+    image: postgres:16
+    environment:
+      POSTGRES_DB: energyplatform
+      POSTGRES_USER: energyplatform
+      POSTGRES_PASSWORD: energyplatform
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./src/warehouse/ddl_postgres.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U energyplatform"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:

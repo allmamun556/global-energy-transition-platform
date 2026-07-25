@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run test suite
+        run: python -m pytest tests/ -v
+
+      - name: Run pipeline end-to-end and enforce data quality
+        run: |
+          python scripts/run_pipeline.py
+          python -c "
+          import json, sys
+          report = json.load(open('logs/dq/latest.json'))
+          print(json.dumps(report, indent=2))
+          sys.exit(1 if report['status'] == 'fail' else 0)
+          "
